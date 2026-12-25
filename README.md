@@ -43,7 +43,7 @@ Tomato Live uses a modular, decoupled architecture so that heavy dispatch logic 
            │ SELECT ... FOR UPDATE (Pessimistic Row Locks)                 │
            ▼                                                               ▼
 ┌─────────────────────────────────────────────────────────────────────────────────────┐
-│                           MySQL 8 (InnoDB + Flyway)                                 │
+│                           PostgreSQL 16 (Flyway)                                    │
 │     actors  |  orders  |  dispatch_offers  |  idempotency_keys  |  webhook_events   │
 └─────────────────────────────────────────────────────────────────────────────────────┘
 ```
@@ -65,7 +65,7 @@ Tomato Live uses a modular, decoupled architecture so that heavy dispatch logic 
 ## 2. Key Engineering Decisions
 
 ### Preventing Double Assignment & Capacity Overflow
-In `DispatchService.acceptOffer()`, all assignments execute inside a single `@Transactional` boundary using **MySQL InnoDB pessimistic row locks (`SELECT ... FOR UPDATE`)**:
+In `DispatchService.acceptOffer()`, all assignments execute inside a single `@Transactional` boundary using **PostgreSQL pessimistic row locks (`SELECT ... FOR UPDATE`)**:
 1. Locks the `dispatch_offers` row and verifies `status == PENDING` and `expires_at > now`.
 2. Locks the `orders` row and verifies `rider_id IS NULL`.
 3. Locks the `actors` (rider) row and verifies `active_orders < capacity`.
@@ -80,7 +80,7 @@ Each offer is created with `expires_at = now + 30s`.
 
 ### Scaling 5-Second Rider Location Writes
 At 50,000 orders/day with hundreds of active riders pinging every 5 seconds, writing GPS coordinates to a relational database creates heavy write contention. Instead:
-- `POST /api/riders/{id}/location` bypasses MySQL completely and writes directly to **Redis in-memory**:
+- `POST /api/riders/{id}/location` bypasses PostgreSQL completely and writes directly to **Redis in-memory**:
   - `GEOADD riders:geo <lng> <lat> <riderId>` for $O(\log N)$ radius queries.
   - `SET rider:online:<riderId> "1" EX 60` for automatic offline detection.
 - If a rider stops pinging for **60 seconds**, Redis automatically evicts their online key with zero background cleanup queries.
@@ -157,11 +157,12 @@ Tomato Live uses **Server-Sent Events (SSE)** over HTTP at `GET /api/orders/{id}
 | Variable | Default | Description |
 | :--- | :--- | :--- |
 | `PORT` | `8080` | HTTP server port |
-| `DATABASE_URL` | `jdbc:mysql://localhost:3306/tomatolive?createDatabaseIfNotExist=true` | MySQL JDBC connection string |
-| `DB_USER` | `root` | MySQL username |
-| `DB_PASSWORD` | `tomato_pass` | MySQL password |
+| `DATABASE_URL` | `jdbc:postgresql://localhost:5432/tomatolive` | PostgreSQL JDBC connection string |
+| `DB_USER` | `tomato` | PostgreSQL username |
+| `DB_PASSWORD` | `tomato_pass` | PostgreSQL password |
 | `REDIS_HOST` | `localhost` | Redis host |
 | `REDIS_PORT` | `6379` | Redis port |
+| `SPRING_DATA_REDIS_PASSWORD` | *(none)* | Redis password, required on Railway |
 | `JWT_SECRET` | *(32+ char string)* | HMAC-SHA256 signing secret for JWTs |
 | `WEBHOOK_SECRET` | `whsec_aiopen_r2_test` | Payment webhook HMAC-SHA256 secret |
 | `EVAL_ENABLED` | `true` | Enables/disables `POST /api/eval/actors` |
@@ -172,7 +173,7 @@ Tomato Live uses **Server-Sent Events (SSE)** over HTTP at `GET /api/orders/{id}
 ## 7. Setup & Deployment
 
 ### Local Development (Docker Compose)
-Runs MySQL 8, Redis 7, and the Spring Boot API together:
+Runs PostgreSQL 16, Redis 7, and the Spring Boot API together:
 ```bash
 docker compose up --build
 ```
@@ -191,8 +192,10 @@ python3 scripts/simulate.py
 ### Cloud Deployment (Railway / Docker)
 1. Push this repository to GitHub.
 2. Create a new project on **Railway** from the GitHub repository (auto-detects `Dockerfile`).
-3. Add **MySQL** and **Redis** services to the same Railway project.
-4. Configure the environment variables from Section 6 (`DATABASE_URL`, `DB_USER`, `DB_PASSWORD`, `REDIS_HOST`, `REDIS_PORT`, `WEBHOOK_SECRET=whsec_aiopen_r2_test`, `EVAL_ENABLED=true`, `JWT_SECRET`).
+3. Add **PostgreSQL** and **Redis** services to the same Railway project.
+4. Configure the environment variables from Section 6 (`DATABASE_URL`, `DB_USER`, `DB_PASSWORD`, `REDIS_HOST`, `REDIS_PORT`, `SPRING_DATA_REDIS_PASSWORD`, `WEBHOOK_SECRET=whsec_aiopen_r2_test`, `EVAL_ENABLED=true`, `JWT_SECRET`).
+   - `DATABASE_URL` must be a JDBC URL: `jdbc:postgresql://${{Postgres.PGHOST}}:${{Postgres.PGPORT}}/${{Postgres.PGDATABASE}}`.
+   - On a 1 GB instance, also set `JAVA_TOOL_OPTIONS=-Xmx384m` to avoid running out of memory.
 5. Generate a public domain on port `8080` and verify `/actuator/health` and `/docs`.
 
 ---
