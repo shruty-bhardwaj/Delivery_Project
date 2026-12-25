@@ -2,7 +2,6 @@
 
 A production-minded **Java 21 + Spring Boot** backend for **Tomato Live**, a single-city food delivery platform engineered to handle **50,000 orders/day**, high-frequency rider location pings, race-free asynchronous dispatch, and live customer tracking.
 
-- **Live API Base URL:** https://deliveryproject-production-7ef2cb2d.up.railway.app
 - **OpenAPI / Swagger UI:** https://deliveryproject-production-7ef2cb2d.up.railway.app/swagger-ui/index.html#
 - **Health Check:** https://deliveryproject-production-7ef2cb2d.up.railway.app/actuator/health
 
