@@ -1,4 +1,4 @@
-#Zomato Delivery— Order Dispatch & Realtime Tracking Backend
+#Delivery— Order Dispatch & Realtime Tracking Backend
 
 A production-minded **Java 21 + Spring Boot** backend for **Tomato Live**, a single-city food delivery platform engineered to handle **50,000 orders/day**, high-frequency rider location pings, race-free asynchronous dispatch, and live customer tracking.
 
